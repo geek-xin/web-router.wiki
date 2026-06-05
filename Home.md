@@ -1,93 +1,38 @@
-# 管理 API
+# web-router
 
-管理 API 由以下控制器提供：
+`web-router` 是一个轻量级 Web 路由代理，基于 Spring Boot 3.5、Spring Cloud Gateway、Reactor Netty 和 Thymeleaf 构建。
 
-```text
-src/main/java/com/geek/webrouter/web/controller/RouteConfigController.java
-```
+它通过本地 JSON 文件维护路由配置，支持在管理后台动态增删改查路由，并即时刷新 Gateway 路由和本地端口代理，无需重启应用。
 
-所有 API 统一返回：
+## 核心能力
 
-```text
-Result<T>
-```
+- 按一个或多个路径前缀转发请求到目标服务。
+- 支持每条路由配置多个 `pathPrefixes`。
+- 支持为单条路由启动独立本地 IP/端口代理。
+- 支持管理后台增删改查配置。
+- 支持请求统计、最近请求日志和 SSE 实时日志推送。
+- 使用本地 JSON 文件持久化配置。
 
-## 页面入口
+## 适用场景
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| `GET` | `/` | 重定向到 `/admin` |
-| `GET` | `/admin` | 渲染 Thymeleaf 管理后台 |
+- 本地开发时统一代理多个后端服务。
+- 为不同目标服务临时配置访问入口。
+- 给单个服务单独暴露本地代理端口。
+- 观察路由请求量、来源 IP 和最近请求记录。
 
-## 路由配置 API
+## 快速入口
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| `GET` | `/admin/api/routes` | 查询全部路由 |
-| `GET` | `/admin/api/routes/{id}` | 查询单条路由 |
-| `GET` | `/admin/api/routes/{id}/raw` | 读取原始 JSON 文件内容 |
-| `POST` | `/admin/api/routes` | 创建路由，成功后刷新动态路由 |
-| `PUT` | `/admin/api/routes/{id}` | 更新路由，成功后刷新动态路由 |
-| `DELETE` | `/admin/api/routes/{id}` | 删除路由，成功后刷新动态路由 |
+- 管理后台：`http://localhost:8090/admin`
+- 健康检查：`http://localhost:8090/actuator/health`
+- 应用信息：`http://localhost:8090/actuator/info`
 
-## 创建路由示例
+## 文档导航
 
-```bash
-curl -X POST http://localhost:8090/admin/api/routes \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "name": "测试服务",
-    "pathPrefixes": ["/test", "/api/test"],
-    "targetUrl": "localhost:8081",
-    "localIp": "127.0.0.1",
-    "localPort": 18081,
-    "enabled": true
-  }'
-```
-
-## 更新路由示例
-
-```bash
-curl -X PUT http://localhost:8090/admin/api/routes/route-20260603234846-4d2deb \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "name": "测试服务",
-    "pathPrefixes": ["/test"],
-    "targetUrl": "http://localhost:8081",
-    "localIp": "127.0.0.1",
-    "localPort": 18081,
-    "enabled": true
-  }'
-```
-
-## 删除路由示例
-
-```bash
-curl -X DELETE http://localhost:8090/admin/api/routes/route-20260603234846-4d2deb
-```
-
-## 成功响应
-
-```json
-{
-  "success": true,
-  "code": 200,
-  "message": "success",
-  "data": {}
-}
-```
-
-## 业务错误响应
-
-业务错误通常返回 HTTP 200，但响应体中：
-
-```json
-{
-  "success": false,
-  "code": 400,
-  "message": "路由名称不能为空",
-  "data": null
-}
-```
-
-前端 `fetchJson()` 依赖该约定。修改异常语义时必须同步前端逻辑。
+- [快速开始](Quick-Start)
+- [路由配置说明](Route-Configuration)
+- [动态 Gateway 转发](Dynamic-Gateway-Routing)
+- [本地端口代理](Local-Port-Proxy)
+- [管理 API](Admin-API)
+- [请求日志](Request-Logs)
+- [开发指南](Development-Guide)
+- [常见问题](Troubleshooting)
