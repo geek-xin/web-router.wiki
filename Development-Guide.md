@@ -1,132 +1,99 @@
 # 开发指南
 
-本文档面向维护者，说明项目中的核心文件、修改约定和验证方式。
+面向维护者：关键文件、修改约定与验证方式。
 
-## 技术栈
+## 环境
 
-| 类型 | 技术 |
+| 工具 | 版本 |
 | --- | --- |
-| 运行框架 | Spring Boot 3.5 |
-| 路由代理 | Spring Cloud Gateway |
-| 本地端口代理 | Reactor Netty |
-| 页面模板 | Thymeleaf |
-| 配置存储 | 本地 JSON 文件 |
-| 构建工具 | Maven |
-| Java 版本 | JDK 21 |
+| JDK | 21（`JAVA_HOME` 必须指向 21；更高版本会因 Lombok 与 javac 不兼容而编译失败） |
+| Maven | 3.9+ |
+| Node.js | 22（仅改前端时需要） |
 
 ## 关键文件
 
 | 文件 | 说明 |
 | --- | --- |
 | `src/main/java/com/geek/webrouter/Application.java` | 应用入口 |
-| `src/main/java/com/geek/webrouter/config/DynamicRouteService.java` | 动态 Gateway 路由注册与刷新 |
-| `src/main/java/com/geek/webrouter/config/LocalPortProxyService.java` | 每路由本地端口代理 |
-| `src/main/java/com/geek/webrouter/config/ProxyRequestLogFilter.java` | Gateway 请求日志过滤器 |
-| `src/main/java/com/geek/webrouter/web/service/impl/RouteConfigServiceImpl.java` | 路由 JSON 文件读写、校验、冲突检测 |
-| `src/main/java/com/geek/webrouter/web/service/ProxyRequestLogService.java` | 内存请求统计与 SSE 日志流 |
-| `src/main/java/com/geek/webrouter/web/controller/RouteConfigController.java` | 管理页面与路由配置 REST API |
-| `src/main/java/com/geek/webrouter/web/controller/ProxyRequestLogController.java` | 请求日志 REST/SSE API |
-| `src/main/java/com/geek/webrouter/web/support/RouteTargetUrlNormalizer.java` | 目标地址协议归一化 |
-| `src/main/resources/templates/index.html` | 管理后台页面 |
-| `src/main/resources/static/js/app.js` | 管理后台交互逻辑 |
-| `src/main/resources/static/css/style.css` | 管理后台样式 |
-| `src/main/resources/application.yml` | 端口、Gateway、Thymeleaf、Actuator 配置 |
+| `config/DynamicRouteService.java` | 动态 Gateway 路由注册与差量刷新 |
+| `config/LocalPortProxyService.java` | 每路由本地端口代理 |
+| `config/ProxyRequestLogFilter.java` | Gateway 请求日志过滤器 |
+| `config/AdminCacheControlFilter.java` | 入口页不缓存、版本化资源长缓存 |
+| `web/service/impl/RouteConfigServiceImpl.java` | 路由 JSON 读写、校验、冲突检测 |
+| `web/service/ProxyRequestLogService.java` | 内存统计、最近日志与 SSE |
+| `web/controller/RouteConfigController.java` | 管理页面与路由 REST API |
+| `web/controller/ProxyRequestLogController.java` | 日志 REST / SSE API |
+| `web/controller/AppVersionController.java` | 版本信息与自动更新 API |
+| `web/service/AutoUpdateService.java` | 无感自动更新调度 |
+| `web/service/impl/UpdateServiceImpl.java` | 检查、下载校验、生成脚本、退出 |
+| `web/support/ReleaseAssets.java` | 发布资产命名契约（权威实现） |
+| `web/support/AssetVersionResolver.java` | 静态资源版本串（内容哈希） |
+| `web/support/AppHomeResolver.java` | 应用根目录解析 |
+| `src/main/resources/templates/index.html` | Thymeleaf 挂载页 |
+| `frontend/src/App.tsx`、`frontend/src/features/**` | React 管理后台 |
+| `frontend/src/styles.css` | 唯一权威样式表 |
+| `docs/CORE-FEATURES.md` | 核心功能权威说明 |
 
-## 修改动态路由
+## 修改约定
 
-优先查看：
+### 动态路由
 
-```text
-DynamicRouteService
+改 `DynamicRouteService`：写操作后必须刷新，否则 Gateway 不会立即生效。
+多前缀会派生 `<id>__<n>` 的 routeId，日志统计通常要归并回基础 ID。
+
+### 本地端口代理
+
+改 `LocalPortProxyService`：注意刷新时停止 / 原地更新 / 重启的区分，以及端口冲突处理。
+新增任何代理入口时，必须在请求进入与结束时调用 `InFlightRequestTracker.begin()` / `end()`，
+否则自动更新会在有流量时重启并掐断请求。
+
+### 配置存储
+
+改 `RouteConfigServiceImpl`：保持「文件名 = 路由 ID」机制，不要绕过 `resolveFilePath()`，
+保持旧字段 `pathPrefix` 与 `pathPrefixes[0]` 同步。
+
+### 新增路由字段
+
+需要同步：`RouteConfig`、`RouteConfigDto`、`RouteConfigServiceImpl`（读写 / 校验 / 冲突检测）、
+`frontend/src/features/routes/**`（表单 / 列表 / 复制 / 编辑 / JSON 预览）、构建后的静态资源，并考虑旧 JSON 兼容。
+
+### 前端
+
+```bash
+cd frontend
+npm ci
+npm run typecheck
+npm test
+npm run build     # 产物写入 src/main/resources/static/admin/
 ```
 
-注意事项：
+改 UI 前先读 `docs/UI-DESIGN-SYSTEM.md`，改完同步 `docs/UI-IMPLEMENTATION.md`——
+`AdminUiContractTest` 会校验规范中的类名、令牌与数据契约。
 
-- 写操作后必须刷新动态路由。
-- 多路径前缀会产生派生 Gateway routeId。
-- 日志统计通常需要归并派生 routeId。
-- 修改 Path 或 StripPrefix 规则时，需要验证 Gateway 转发路径。
+### 核心机制与文档
 
-## 修改本地端口代理
+改路由配置、动态转发、本地端口代理、请求日志/指标、管理 API、校验规则、版本与更新后，
+必须同步 `docs/CORE-FEATURES.md`——`CoreFeaturesDocContractTest` 会校验阈值、接口路径、错误码与文档互链。
 
-优先查看：
+### 打包
 
-```text
-LocalPortProxyService
-```
-
-注意事项：
-
-- 仅 `enabled=true` 且设置 `localPort` 的路由会启动本地代理。
-- 刷新时需要停止旧代理并按当前配置重启。
-- 需要处理端口冲突。
-- Gateway 转发和本地端口代理的路径处理语义不同。
-- 修改 Header、缓存或连接处理时，需要验证浏览器刷新和连接复用场景。
-
-## 修改配置存储
-
-优先查看：
-
-```text
-RouteConfigServiceImpl
-```
-
-注意事项：
-
-- 保持 `id` 文件名机制。
-- 不要绕过 `resolveFilePath()` 直接拼接文件路径。
-- 保持旧字段 `pathPrefix` 兼容。
-- 写回 JSON 时保持 `pathPrefix` 与 `pathPrefixes[0]` 同步。
-- `listAll()` 按文件最后修改时间倒序返回。
-
-## 新增路由字段
-
-新增字段时通常需要同步：
-
-- `RouteConfig`
-- `RouteConfigDto`
-- `RouteConfigServiceImpl` 读写、校验、冲突检测
-- `index.html` 表单
-- `app.js` 列表、复制、编辑、JSON 预览逻辑
-- 旧 JSON 兼容逻辑
-
-## 修改前端
-
-当前项目没有 npm 构建流程。修改前端时同步检查：
-
-- `src/main/resources/templates/index.html`
-- `src/main/resources/static/js/app.js`
-- `src/main/resources/static/css/style.css`
-
-## 修改请求日志
-
-请求日志同时来自两条路径：
-
-- Gateway：`ProxyRequestLogFilter`
-- 本地端口代理：`LocalPortProxyService`
-
-修改统计口径时，需要保证两条路径一致，并继续处理多前缀派生 routeId 的归并。
-
-## 异常响应约定
-
-- 成功响应：`Result.success(data)`。
-- 业务异常：抛 `BusinessException`，返回 HTTP 200，响应体 `success=false`。
-- 参数校验异常：返回 HTTP 200，响应体 `success=false`、`code=400`。
-- 未捕获异常：返回 HTTP 500。
-
-前端依赖“业务错误 HTTP 200 + 响应体 `success=false`”的约定。
+改打包脚本或资产命名时，同步 `ReleaseAssets` 与 `docs/PACKAGING.md`；
+`scripts/build-release.sh` 会在发布前逐项校验资产名。
 
 ## 验证命令
 
-运行测试：
-
 ```bash
-mvn test
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS
+mvn test                                            # 198 个后端测试
+cd frontend && npx vitest run                       # 74 个前端单测
 ```
 
-手动启动：
+## 发布流程
 
-```bash
-mvn spring-boot:run
-```
+1. 提升版本号：`pom.xml`、`frontend/package.json`、`frontend/src/lib/app-meta.ts`。
+2. 更新 `CHANGELOG.md`（把「未发布」改为新版本号与日期）。
+3. 提交并推送 `main`。
+4. 打 tag 并推送：`git tag v<version> && git push origin v<version>`。
+5. CI（`.github/workflows/release.yml`）在四平台矩阵构建并发布 GitHub Release。
 
+也可以手动触发：Actions → Release → Run workflow，填 `version` 与 `prerelease`。

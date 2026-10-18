@@ -2,108 +2,90 @@
 
 ## 管理后台
 
-启动应用后打开：
+<http://localhost:9999/admin> 是一套开发者网络控制台：
 
-```text
-http://localhost:8090/admin
-```
-
-在管理后台可以：
-
-- 新增路由。
-- 编辑路由。
-- 删除路由。
-- 启用或禁用路由。
-- 查看原始 JSON 配置。
-- 查看请求统计和最近请求日志。
-
-保存路由后，应用会立即刷新 Gateway 路由和本地端口代理。
-
-## 路由配置示例
-
-```json
-{
-  "id": "route-20260603234846-4d2deb",
-  "name": "测试服务",
-  "pathPrefix": "/test",
-  "pathPrefixes": ["/test", "/api/test"],
-  "targetUrl": "http://localhost:8081",
-  "localIp": "127.0.0.1",
-  "localPort": 18081,
-  "enabled": true
-}
-```
-
-## 字段说明
-
-| 字段 | 说明 |
+| 区域 | 能力 |
 | --- | --- |
-| `id` | 内部路由 ID；创建时自动生成，并作为配置文件名和 Gateway 路由 ID 基础值。 |
-| `name` | 展示名称，不能为空，不能与其他路由重复。 |
-| `pathPrefixes` | 路径前缀列表，至少一项；同一前缀不能重复配置。 |
-| `pathPrefix` | 兼容旧配置的单路径字段，写回时与 `pathPrefixes[0]` 同步。 |
-| `targetUrl` | 目标服务地址；API 入参可省略协议，保存时默认补 `http://`。 |
-| `localIp` | 可选本地监听 IP；空值默认 `127.0.0.1`。 |
-| `localPort` | 可选本地监听端口；为空表示不启用本地端口代理。 |
-| `enabled` | 是否启用；禁用后保留配置文件，但不注册 Gateway 路由，也不启动本地端口代理。 |
+| 概览带 | 本分钟请求、最近 30 分钟曲线、路由总数 / 运行中 / 已停用，前三项点击即筛选 |
+| 工具栏 | 搜索（名称 / Path / Target / 监听地址 / id）、状态筛选、排序、卡片·列表切换、导出、导入、新增 |
+| 路由卡片 | 状态点、Path 标签、Target、本地端口、请求数·分钟、平均延迟、30 分钟 Sparkline |
+| 路由详情 | 占用控制台版面的页内视图：① 路由拓扑 ② 基本信息 ③ 运行状态 ④ 最近日志，另有配置 / 日志 / 指标标签页 |
+| 日志视图 | 实时流、Top 路径、单耗时 Top、诊断分析；默认聚合全部路由 |
+| 版本与更新 | 侧边栏运行卡的版本号可点开抽屉：当前安装、自动更新、手动更新、历史版本 |
+| 更新日志铃铛 | 顶栏铃铛直接展示最新发布版本的修订内容，未读有新版本才亮红点 |
+
+保存、启停或删除路由后，Gateway 与本地端口代理会立即刷新。
+视觉与交互规范见 [UI 设计系统](https://github.com/geek-xin/web-router/blob/main/docs/UI-DESIGN-SYSTEM.md)，文件映射见 [UI 实现映射](https://github.com/geek-xin/web-router/blob/main/docs/UI-IMPLEMENTATION.md)。
+
+## 路由字段
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `id` | 系统生成 | 内部 ID，同时是配置文件名与 Gateway routeId 基础值，格式 `route-yyyyMMddHHmmss-xxxxxx` |
+| `name` | ✅ | 展示名称，≤50 字，全局唯一 |
+| `pathPrefixes` | — | 路径前缀列表，每项以 `/` 开头；同路由内不重复，不同路由可复用 |
+| `pathPrefix` | — | 旧字段，写回时始终与 `pathPrefixes[0]` 同步 |
+| `targetUrl` | ✅ | 默认地址（兜底），保存前归一化为带协议 URL；允许与其他路由重复 |
+| `accessPageBaseUrl` | 配前缀时必填 | 代理地址，**只被本地端口代理使用** |
+| `accessPage` | — | 访问页，后台「访问」按钮优先打开它 |
+| `localIp` | — | 本地监听 IP，为空时默认 `127.0.0.1` |
+| `localPort` | 管理 API 必填 | 本地监听端口，`1-65535` |
+| `enabled` | — | 禁用后保留配置文件，但不注册 Gateway 路由、不启动本地代理 |
 
 ## 校验规则
 
-- `id` 只允许英文、数字、下划线和连字符。
-- `name` 不能为空，不能与其他路由重复。
-- `pathPrefixes` 至少一项。
-- 每个路径前缀必须以 `/` 开头，只允许英文、数字、下划线、连字符和 `/`。
-- 路径前缀冲突检查只判断完全相同前缀，不判断父子前缀包含关系。
-- `targetUrl` 入参格式为 `host:port` 或 `http(s)://host:port`。
-- `targetUrl` 保存前会归一化为带协议 URL，且不能与其他路由重复。
-- `localPort` 范围为 `1-65535`。
-- `localIp` 允许空值、`localhost` 或 IPv4。
-- `localIp:localPort` 不能与其他启用本地绑定的路由重复。
+| 规则 | 违反时 |
+| --- | --- |
+| `id` 匹配 `^[a-zA-Z0-9_-]+$` | `BAD_REQUEST` |
+| `name` 非空、≤50 字、全局唯一 | `BAD_REQUEST` / `DUPLICATE_NAME` |
+| 前缀匹配 `^/[-a-zA-Z0-9_/]*$`，同路由内不重复；末尾 `/` 会被移除 | `BAD_REQUEST` / `DUPLICATE_PREFIX` |
+| `targetUrl` 匹配 `^(https?://)?[-a-zA-Z0-9.]+:\d{1,5}$` | `BAD_REQUEST` |
+| `accessPageBaseUrl` 同上，且配置前缀时必填 | `BAD_REQUEST` |
+| `localIp` 为空 / `localhost` / 合法 IPv4 | `BAD_REQUEST` |
+| `localPort` 范围 `1-65535` | `BAD_REQUEST` |
+| 启用路由之间 `localIp:localPort` 不重复 | `DUPLICATE_LOCAL_BINDING` |
 
-## Gateway 转发和本地端口代理的区别
+前缀冲突只判断「完全相同」，不做父子包含判断。
+
+## 两条入口的转发语义差异
 
 | 项目 | Gateway 转发 | 本地端口代理 |
 | --- | --- | --- |
-| 入口 | 应用主端口，例如 `8090` | 每条路由自己的 `localIp:localPort` |
-| 匹配方式 | 按 `pathPrefixes` 注册 Gateway Path 谓词 | 先按当前路由 `pathPrefixes` 做入口隔离 |
-| 前缀处理 | 会按路径层级 `StripPrefix` | 不剥离前缀 |
-| 转发路径 | 剥离前缀后的路径 | 原始请求 URI |
+| 入口 | 主端口 `:9999` | 该路由的 `localIp:localPort` |
+| 前缀处理 | 按层级 `StripPrefix` | **不剥离**，保留原始 URI（含 query） |
+| 上游选择 | 配置 `localPort` 时交给本地代理，否则走 `targetUrl` | 命中 `pathPrefixes` 走 `accessPageBaseUrl`，否则走 `targetUrl` |
+| 未命中路径 | 不命中该 Gateway 路由 | 转发到 `targetUrl` |
+| 失败响应 | Gateway 默认错误页 | HTTP 502 + 文本 `Proxy request failed` |
 
-例如配置：
+> **要点**：`accessPageBaseUrl` 只影响本地端口代理。配置了 `localPort` 的路由会改写 Gateway 目标并把剥离层级降为 0，由本地代理统一决定最终上游。
 
-```json
-{
-  "pathPrefixes": ["/test"],
-  "targetUrl": "http://localhost:8081"
-}
-```
+## 导入与导出
 
-请求路径：
+- 导出：`GET /admin/api/routes/export`，下载为 `wrouter-routes-yyyyMMdd-HHmmss.json`。
+- 导入：`POST /admin/api/routes/import` 总是**新增**（重新生成 ID），不覆盖同名路由；批次内冲突整体回滚。
 
-```text
-/test/hello
-```
+## 请求观测
 
-Gateway 转发到目标服务的路径：
+| 指标 | 口径 |
+| --- | --- |
+| `totalRequests` / `failedRequests` | 累计请求数与 `status >= 400` 累计 |
+| `slowRequests` | 耗时 ≥ 1000ms 累计 |
+| `requestsLastMinute` / `failedLastMinute` | 最近 60 秒滚动值（1 秒桶 × 60） |
+| `trafficBuckets` | 最近 30 分钟每分钟请求数，由旧到新，长度恒为 30 |
+| `recentLogs` / `durationTopLogs` | 最近 **100** 条与单次耗时 Top **100** |
+| `uniqueIpCount` | 去重 IP 数 |
 
-```text
-/hello
-```
+派生 routeId `<id>__<n>` 在日志、SSE 与指标中统一归并到基础 ID。统计全部在内存中，应用重启后清空。
 
-本地端口代理转发到目标服务的路径：
+## 版本与更新
 
-```text
-/test/hello
-```
+| 位置 | 内容 |
+| --- | --- |
+| 侧边栏运行卡 | 状态点 + 版本号，点击打开「版本与更新」抽屉 |
+| 顶栏铃铛 | 只读更新日志：最新版本修订内容、未读点、跳转完整历史 |
+| 版本抽屉 | 当前安装、自动更新状态（在途请求 / 空闲判定 / 待应用版本 / 静默阈值）、手动检查与一键更新、历史版本与修订记录 |
 
-## 请求日志
+自动更新是「无感」三段式：静默检查 → 预下载（不退出）→ 仅在**无在途请求且静默达标**时退出重启。
+失败会自动回滚，日志写在应用根目录的 `updates/update.log`。
 
-请求日志统计包括：
-
-- 总请求数。
-- 去重 IP 数。
-- 按 IP 聚合的请求次数。
-- 最近 100 条请求日志。
-
-日志统计保存在内存中，应用重启后会清空。
-
+观测口径的完整定义见 [核心功能说明](https://github.com/geek-xin/web-router/blob/main/docs/CORE-FEATURES.md)。
